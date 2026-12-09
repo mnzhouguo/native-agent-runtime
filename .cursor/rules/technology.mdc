@@ -3,9 +3,11 @@ description: Selecting, evaluating or introducing technologies and dependencies.
 alwaysApply: false
 ---
 
-- 优先 C++ 标准库和轻量级成熟组件。
+- 禁止重复造轮子。HTTP、JSON、测试等通用能力，优先使用成熟库，不要自行实现。
+- 选用依赖前必须评估：跨平台能力、通用性、成熟度/维护状态、体积、性能、License、与现有栈的契合度。
 - 默认技术栈：C++17、CMake、nlohmann/json、libcurl。
 - 测试优先 GoogleTest，性能测试可选 Google Benchmark。
-- 引入依赖前评估必要性、体积、性能、License 和跨平台能力。
-- 依赖版本必须固定。
-- 不得未经确认引入第三方运行时依赖或升级技术标准。
+- 默认栈内的库应直接采用；只有评估后明显更优，才允许替换。
+- 默认栈之外的新依赖，或升级大版本，必须先说明评估结论再引入。
+- 依赖版本必须固定，并记录引入原因。
+- 优先轻量、可静态链接、文档齐全的组件；避免为省事调用外部进程充当库。

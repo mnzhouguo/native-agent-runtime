@@ -13,9 +13,22 @@ cd "$ROOT_DIR"
 BUILD_DIR="${AGENT_BUILD_DIR:-build/tdd}"
 BUILD_CONFIG="${AGENT_BUILD_CONFIG:-Debug}"
 
-# 1. 检查 CMake
+# Load local secrets if present (never commit .env)
+if [ -f "$ROOT_DIR/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$ROOT_DIR/.env"
+    set +a
+fi
+
+# 1. 检查 CMake 与 live 测试所需密钥
 if ! command -v cmake >/dev/null 2>&1; then
     echo "[ERROR] CMake not found"
+    exit 1
+fi
+
+if [ -z "${NAR_API_KEY:-}" ]; then
+    echo "[ERROR] NAR_API_KEY is required for live API tests (set env or create .env)"
     exit 1
 fi
 

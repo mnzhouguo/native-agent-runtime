@@ -1,10 +1,22 @@
 # Build
 /build/
+/build-*/
 /out/
 /cmake-build-*/
+/CMakeFiles/
 /.vs/
 /.vscode/
 /CMakeUserPresets.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Optional local dependency caches (CMake can download if missing)
+/third_party/*.tar.gz
+/third_party/*.zip
+!/third_party/nlohmann/
 
 # IDE / OS
 *.user
