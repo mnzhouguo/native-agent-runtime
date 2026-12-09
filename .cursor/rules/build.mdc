@@ -1,0 +1,14 @@
+---
+description: Compiling, building, linking or modifying CMake and compiler configurations.
+globs: "**/CMakeLists.txt,**/*.cmake"
+alwaysApply: false
+---
+
+- 使用现代 Target-based CMake。
+- 支持 Debug 和 Release。
+- 使用 C++17，兼容 GCC、Clang、MSVC。
+- 启用 Wall、Wextra、Wpedantic 等合理警告。
+- 禁止硬编码本地路径和无必要的平台专属参数。
+- 按需启用 ASan、UBSan、TSan。
+- 修改构建配置后，必须重新配置、编译并检查结果。
+- 不得隐瞒编译错误或未经验证声称构建成功。

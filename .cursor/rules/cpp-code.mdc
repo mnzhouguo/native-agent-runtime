@@ -1,0 +1,16 @@
+---
+description: Editing or reviewing C++ source and header files.
+globs: "**/*.{cpp,h,hpp,cc,cxx,hxx}"
+alwaysApply: false
+---
+
+- 使用 C++17，遵循 RAII。
+- 类使用 PascalCase，函数和变量使用 snake_case。
+- 成员变量使用 trailing underscore。
+- 常量使用 kPascalCase。
+- 使用 clang-format，4 空格缩进。
+- 优先 unique_ptr，避免裸指针管理所有权。
+- 避免不必要的内存分配、复制和全局状态。
+- 头文件独立、精简，不暴露第三方实现类型。
+- 优先组合，避免不必要的继承和模板。
+- 错误必须明确处理，禁止吞掉异常。

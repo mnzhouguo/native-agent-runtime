@@ -1,0 +1,9 @@
+#include "native_agent_runtime/version.hpp"
+
+namespace nar {
+
+std::string_view version_string() noexcept {
+    return "0.1.0";
+}
+
+}  // namespace nar

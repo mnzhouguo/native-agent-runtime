@@ -1,0 +1,22 @@
+# Build
+/build/
+/out/
+/cmake-build-*/
+/.vs/
+/.vscode/
+/CMakeUserPresets.json
+
+# IDE / OS
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Compile artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.exe
+*.pdb
+*.ilk

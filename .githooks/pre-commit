@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+
+set -eu
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+exec sh "$ROOT_DIR/scripts/pre-commit-verify.sh"

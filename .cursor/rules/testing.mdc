@@ -1,0 +1,14 @@
+---
+description: Writing, running or debugging tests and benchmarks.
+globs: "**/test*/**,**/*_test.*,**/*_benchmark.*,**/benchmark*/**"
+alwaysApply: false
+---
+
+- 使用 GoogleTest 编写单元测试。
+- 测试必须独立、可重复，不依赖外部网络。
+- 覆盖正常路径、异常路径和边界条件。
+- 使用 Mock 隔离外部依赖。
+- 单元测试与集成测试分离。
+- 涉及内存和并发时，按需使用 Sanitizers。
+- 性能测试必须记录环境、基线和实测结果。
+- 禁止伪造测试结果或通过删除测试规避问题。
