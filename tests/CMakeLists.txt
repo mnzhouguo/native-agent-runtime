@@ -20,6 +20,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(agent_tests
     unit/core/message_context_test.cpp
     unit/core/agent_loop_test.cpp
+    unit/core/session_event_test.cpp
     unit/tools/tool_system_test.cpp
     unit/bash_tool_test.cpp
     unit/provider/openai_protocol_test.cpp
@@ -27,7 +28,12 @@ add_executable(agent_tests
     integration/bash_agent_test.cpp
     integration/c_api_test.cpp
     acceptance/markdown_editing_test.cpp
+    acceptance/session_turn_bash_acceptance_test.cpp
+    acceptance/compaction_image_acceptance_test.cpp
+    acceptance/mcp_gateway_acceptance_test.cpp
 )
+
+nar_deploy_prompts(agent_tests)
 
 target_link_libraries(agent_tests
     PRIVATE

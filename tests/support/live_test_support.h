@@ -2,8 +2,7 @@
 
 #include "agent/agent.h"
 #include "agent/bash_tool.h"
-#include "agent/curl_http_transport.h"
-#include "agent/openai_client.h"
+#include "agent/model_service.h"
 #include "agent/process_runner.h"
 
 #include <atomic>
@@ -48,6 +47,15 @@ inline fs::path utf8_path(const std::string& utf8) {
 #endif
 }
 
+// ProcessRunner / FileLogSink 约定路径字符串为 UTF-8（勿用 path.string() 的本地编码）。
+inline std::string path_to_utf8(const fs::path& path) {
+#if defined(_WIN32)
+    return path.u8string();
+#else
+    return path.string();
+#endif
+}
+
 inline void load_dotenv_from(const fs::path& env_path) {
     std::ifstream in(env_path);
     if (!in) {
@@ -82,14 +90,11 @@ inline void load_project_dotenv() {
     load_dotenv_from(fs::current_path() / ".env");
 }
 
-inline std::string env_or(const char* name, const char* fallback) {
-    const char* value = std::getenv(name);
-    return (value == nullptr || value[0] == '\0') ? fallback : value;
-}
-
 inline std::string require_api_key() {
     load_project_dotenv();
-    return env_or("NAR_API_KEY", "");
+    auto& llm = agent::ModelService::instance();
+    llm.configure_from_env();
+    return llm.api_key();
 }
 
 inline fs::path fixture_root() {
@@ -148,31 +153,46 @@ inline bool bash_tool_used(const agent::Agent& agent) {
     return false;
 }
 
+inline constexpr const char* kLiveBashMarkdownPrompt =
+    "You are a Markdown editing agent. Complete the user task by calling the bash "
+    "tool. Read files with cat/grep before editing. Prefer precise sed/awk "
+    "replacements or rewrite via a temp file then mv. Never leave a half-written "
+    "target file. Preserve unrelated content, Chinese text, code fences, tables, "
+    "links and images. After edits, verify with cat or diff. Work only inside the "
+    "provided workspace. Reply briefly in Chinese when finished.";
+
+inline agent::Agent make_model_agent(agent::ToolRegistry& registry,
+                                     agent::AgentConfig config) {
+    load_project_dotenv();
+    auto& llm = agent::ModelService::instance();
+    llm.configure_from_env();
+    if (config.model.empty()) {
+        config.model = llm.model();
+    }
+    return agent::Agent(llm.client(), registry, std::move(config));
+}
+
 struct LiveBashAgent {
-    agent::CurlHttpTransport transport;
-    agent::OpenAiClient model;
     agent::ToolRegistry registry;
     agent::Agent agent;
 
-    LiveBashAgent(std::string working_directory, std::size_t max_steps)
-        : transport(),
-          model(transport,
-                env_or("NAR_BASE_URL", "https://llm.talkweb.com.cn/v1"),
-                env_or("NAR_API_KEY", ""),
-                env_or("NAR_MODEL", "glm-5.3-flash")),
-          registry(),
-          agent(model,
-                registry,
-                agent::AgentConfig{
-                    "You are a Markdown editing agent. Complete the user task by calling the bash "
-                    "tool. Read files with cat/grep before editing. Prefer precise sed/awk "
-                    "replacements or rewrite via a temp file then mv. Never leave a half-written "
-                    "target file. Preserve unrelated content, Chinese text, code fences, tables, "
-                    "links and images. After edits, verify with cat or diff. Work only inside the "
-                    "provided workspace. Reply briefly in Chinese when finished.",
-                    max_steps,
-                    env_or("NAR_MODEL", "glm-5.3-flash"),
-                }) {
+    LiveBashAgent(std::string working_directory,
+                  std::size_t max_steps,
+                  std::string session_dir = {},
+                  std::string system_prompt = kLiveBashMarkdownPrompt,
+                  std::size_t compact_threshold_tokens = 0,
+                  std::size_t compact_keep_recent_tokens = 20000)
+        : registry(),
+          agent(make_model_agent(
+              registry,
+              agent::AgentConfig{
+                  std::move(system_prompt),
+                  max_steps,
+                  {},
+                  std::move(session_dir),
+                  compact_threshold_tokens,
+                  compact_keep_recent_tokens,
+              })) {
         auto tool = agent::make_bash_tool(agent::ProcessRunner{}, std::move(working_directory));
         const auto ok = registry.register_tool(std::move(tool));
         if (!ok.is_ok()) {
@@ -180,12 +200,20 @@ struct LiveBashAgent {
         }
     }
 
+    static bool is_transient_llm_error(const std::string& err) {
+        return err.find("500") != std::string::npos || err.find("502") != std::string::npos ||
+               err.find("503") != std::string::npos || err.find("504") != std::string::npos ||
+               err.find("Time-out") != std::string::npos ||
+               err.find("timeout") != std::string::npos ||
+               err.find("server_error") != std::string::npos ||
+               err.find("internal_error") != std::string::npos ||
+               err.find("服务暂时异常") != std::string::npos;
+    }
+
     agent::Result<std::string> run(const std::string& prompt) {
         auto result = agent.run(prompt);
-        for (int attempt = 0; attempt < 3 && !result.is_ok(); ++attempt) {
-            const auto& err = result.error();
-            if (err.find("502") == std::string::npos && err.find("503") == std::string::npos &&
-                err.find("504") == std::string::npos && err.find("Time-out") == std::string::npos) {
+        for (int attempt = 0; attempt < 4 && !result.is_ok(); ++attempt) {
+            if (!is_transient_llm_error(result.error())) {
                 break;
             }
             result = agent.run(prompt);

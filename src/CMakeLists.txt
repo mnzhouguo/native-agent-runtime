@@ -2,19 +2,28 @@ add_library(agent_core
     core/context.cpp
     core/agent.cpp
     core/agent_loop.cpp
+    core/session.cpp
+    core/log_sink.cpp
+    core/system_prompt.cpp
+    core/transcript.cpp
+    core/compaction.cpp
     tools/tool_registry.cpp
     tools/tool_executor.cpp
+    tools/mcp_gateway.cpp
     tools/bash_tool.cpp
     runtime/process_runner.cpp
     runtime/output_handler.cpp
 )
 
 add_library(agent::core ALIAS agent_core)
+target_link_libraries(agent_core PRIVATE ${CMAKE_DL_LIBS})
 
 target_include_directories(agent_core
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>
+    SYSTEM PRIVATE
+        ${PROJECT_SOURCE_DIR}/third_party
 )
 
 if(MSVC)
@@ -49,6 +58,7 @@ add_library(agent_provider_openai
     provider/openai/openai_client.cpp
     provider/openai/request.cpp
     provider/openai/response.cpp
+    provider/openai/model_service.cpp
 )
 
 add_library(agent::provider_openai ALIAS agent_provider_openai)
@@ -64,6 +74,7 @@ target_include_directories(agent_provider_openai
 target_link_libraries(agent_provider_openai
     PUBLIC
         agent_core
+        agent_transport_curl
 )
 
 nar_set_warnings(agent_provider_openai)
@@ -74,6 +85,7 @@ add_library(agent_runtime SHARED
 )
 
 add_library(agent::runtime ALIAS agent_runtime)
+nar_deploy_prompts(agent_runtime)
 
 target_include_directories(agent_runtime
     PUBLIC

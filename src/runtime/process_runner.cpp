@@ -347,7 +347,7 @@ Result<ProcessOutput> ProcessRunner::run(const std::string& command,
     }
     if (!working_directory.empty()) {
         std::error_code ec;
-        if (!fs::is_directory(working_directory, ec) || ec) {
+        if (!fs::is_directory(fs::u8path(working_directory), ec) || ec) {
             return Result<ProcessOutput>::err("working_directory is invalid: " + working_directory);
         }
     }

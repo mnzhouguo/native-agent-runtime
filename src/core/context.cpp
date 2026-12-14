@@ -14,6 +14,7 @@ void Context::add_tool_result(const ToolResult& result) {
     message.content = result.content;
     message.tool_call_id = result.tool_call_id;
     message.name = result.name;
+    message.is_error = result.is_error;
     messages_.push_back(std::move(message));
 }
 
@@ -25,8 +26,16 @@ std::size_t Context::size() const noexcept {
     return messages_.size();
 }
 
+bool Context::empty() const noexcept {
+    return messages_.empty();
+}
+
 void Context::clear() {
     messages_.clear();
+}
+
+void Context::assign(std::vector<Message> messages) {
+    messages_ = std::move(messages);
 }
 
 }  // namespace agent

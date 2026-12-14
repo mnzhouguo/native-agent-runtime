@@ -20,6 +20,13 @@ include(CompilerWarnings)
 include(Sanitizers)
 include(Dependencies)
 
+function(nar_deploy_prompts target)
+    foreach(prompt default summary-system summary-format)
+        file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${target}>/prompts/${prompt}.txt"
+            INPUT "${PROJECT_SOURCE_DIR}/prompts/${prompt}.txt")
+    endforeach()
+endfunction()
+
 add_subdirectory(src)
 
 if(NAR_BUILD_TESTS)

@@ -24,6 +24,24 @@ std::string role_to_string(MessageRole role) {
     throw std::logic_error("unknown message role");
 }
 
+nlohmann::json content_to_json(const Message& message) {
+    if (message.parts.empty()) {
+        return message.content;
+    }
+    nlohmann::json arr = nlohmann::json::array();
+    for (const auto& part : message.parts) {
+        if (part.type == "image_url") {
+            arr.push_back({
+                {"type", "image_url"},
+                {"image_url", {{"url", part.image_url}, {"detail", "auto"}}},
+            });
+        } else {
+            arr.push_back({{"type", "text"}, {"text", part.text.empty() ? message.content : part.text}});
+        }
+    }
+    return arr;
+}
+
 nlohmann::json message_to_json(const Message& message) {
     nlohmann::json item{{"role", role_to_string(message.role)}};
 
@@ -37,7 +55,8 @@ nlohmann::json message_to_json(const Message& message) {
     }
 
     if (message.role == MessageRole::Assistant && !message.tool_calls.empty()) {
-        item["content"] = message.content.empty() ? nlohmann::json(nullptr) : nlohmann::json(message.content);
+        const bool empty = message.content.empty() && message.parts.empty();
+        item["content"] = empty ? nlohmann::json(nullptr) : content_to_json(message);
         item["tool_calls"] = nlohmann::json::array();
         for (const auto& call : message.tool_calls) {
             item["tool_calls"].push_back({
@@ -49,7 +68,7 @@ nlohmann::json message_to_json(const Message& message) {
         return item;
     }
 
-    item["content"] = message.content;
+    item["content"] = content_to_json(message);
     return item;
 }
 

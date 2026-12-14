@@ -1,15 +1,20 @@
 ---
-description: Writing, running or debugging tests and benchmarks.
-globs: "**/test*/**,**/*_test.*,**/*_benchmark.*,**/benchmark*/**"
+description: Writing or changing tests, acceptance tests, or TDD business verification.
 alwaysApply: false
 ---
 
-- 使用 GoogleTest。
-- 从业务功能验收，不从实现细节拆一堆用例。
-- 一个功能单元原则上只保留一个测试用例，验证该功能是否可用。
-- 禁止为正常/异常/边界/转义等实现细节分别堆测试；这些不是独立业务功能。
-- 对外能力（如对话）必须走真实调用链路做业务验收，禁止只用 Mock 冒充功能完成。
-- Live 测试密钥只通过环境变量或本地 `.env` 提供，禁止写入代码或仓库。
-- 提交门禁必须跑通现有业务测试。
-- 涉及内存和并发时，按需使用 Sanitizers。
-- 禁止伪造测试结果或通过删除业务验收测试规避问题。
+# 测试规则（强制）
+
+## 业务验收
+
+- 必须真实场景：真实模型/真实依赖、真实数据、真实调用链路。
+- 禁止用 Scripted/Fake Model、手写死结果、只堆实现细节的用例冒充业务验收。
+- 一个业务功能原则上一个验收用例；从「功能是否可用」断言。
+
+## 允许的窄范围
+
+- 纯算法/纯序列化等无 I/O 的极小单元，可用本地夹具；不得替代对外功能的业务验收。
+
+## 流程
+
+- 先写失败的业务验收，再实现；改需求先改验收；失败先分析原因，禁止弱化或删测试来凑绿。

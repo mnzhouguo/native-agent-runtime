@@ -1,9 +1,12 @@
 #include "agent/agent.h"
+#include "agent/system_prompt.h"
+#include "agent/transcript.h"
+
+#include <string_view>
 
 namespace agent {
 namespace {
 
-// 将模型回复转为会话中的 Assistant 消息，并带上可能的 tool_calls。
 Message make_assistant_message(const ModelResponse& response) {
     Message message;
     message.role = MessageRole::Assistant;
@@ -12,50 +15,63 @@ Message make_assistant_message(const ModelResponse& response) {
     return message;
 }
 
+std::string resolve_system_prompt(const AgentConfig& config, const std::string& transcript_path) {
+    const std::string_view templ =
+        config.system_prompt.empty() ? default_system_prompt() : std::string_view(config.system_prompt);
+    return render_system_prompt(templ, transcript_path);
+}
+
 }  // namespace
 
-// Agent 主循环：用户输入 → 模型推理 →（可选）执行工具 → 回填结果，直到给出最终答复或步数耗尽。
 Result<std::string> Agent::run(const std::string& user_input) {
-    // 每次 run 从干净上下文开始，避免跨次调用污染。
-    context_.clear();
+    Turn turn(session_, user_input);
 
-    if (!config_.system_prompt.empty()) {
-        context_.add(Message{MessageRole::System, config_.system_prompt});
+    session_.load_transcript_if_edited();
+    if (session_.context().empty()) {
+        session_.add(Message{MessageRole::System,
+                             resolve_system_prompt(config_, session_.transcript_path())});
     }
-    context_.add(Message{MessageRole::User, user_input});
+    session_.add(Message{MessageRole::User, user_input});
+    session_.save_transcript();
 
-    // 工具执行器：持有工具注册表，负责按 tool_calls 查找并调用对应 handler。
     ToolExecutor executor(*tools_);
 
-    // 逐步与模型交互；每步最多发起一次 complete，并可能执行一批工具。
     for (std::size_t step = 0; step < config_.max_steps; ++step) {
+        turn.set_step(step);
+        session_.prepare_model_input(*model_);
+
         ModelRequest request;
         request.model = config_.model;
-        request.messages = context_.messages();
+        request.messages = session_.messages();
         request.tools = tools_->specs();
 
         auto response = model_->complete(request);
         if (!response.is_ok()) {
-            return Result<std::string>::err(response.error());
+            const std::string& err = response.error();
+            const bool image_capability_error =
+                err.find("图片") != std::string::npos || err.find("image") != std::string::npos ||
+                err.find("vision") != std::string::npos || err.find("multimodal") != std::string::npos;
+            // 图片能力不足不是 transcript 结构错误，不应回滚 last_good。
+            if (!image_capability_error && session_.try_revert_edited_transcript()) {
+                continue;
+            }
+            return turn.fail_model(err);
         }
 
-        // 先把本轮 Assistant 回复写入上下文，再决定是结束还是继续调工具。
-        context_.add(make_assistant_message(response.value()));
-
-        // 无工具调用：模型已给出最终文本，直接返回。
+        session_.mark_transcript_accepted();
+        session_.add(make_assistant_message(response.value()));
         if (!response.value().has_tool_calls()) {
-            return Result<std::string>::ok(response.value().content);
+            session_.finish_turn_ok();
+            return turn.ok(response.value().content);
         }
 
-        // 有工具调用：执行全部 tool_calls，将结果作为 Tool 消息追加，供下一步推理使用。
-        const auto results = executor.execute_all(response.value().tool_calls);
-        for (const auto& result : results) {
-            context_.add_tool_result(result);
+        for (const auto& result : executor.execute_all(response.value().tool_calls)) {
+            session_.add_tool_result(result);
         }
+        session_.after_tools();
     }
 
-    // 达到 max_steps 仍未结束，视为失败，避免无限循环。
-    return Result<std::string>::err("agent exceeded max_steps");
+    return turn.fail("agent exceeded max_steps");
 }
 
 }  // namespace agent

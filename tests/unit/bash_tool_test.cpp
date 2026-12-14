@@ -2,6 +2,10 @@
 #include "agent/tool.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -9,6 +13,21 @@
 #include <string>
 
 namespace fs = std::filesystem;
+
+TEST(BashToolTest, ChineseCalculationOutputCanBeLoggedAndSentToTheModel) {
+    const auto tool = agent::make_bash_tool(agent::ProcessRunner{}, "");
+    // Windows Python can write GBK to a pipe, while Bash itself emits UTF-8.
+    const auto result = tool.handler(nlohmann::json{{"command",
+        u8R"(printf '成本 24\n'; printf '\310\313\301\246 25\n'; printf '\377\n' >&2)"}}.dump());
+    ASSERT_TRUE(result.is_ok()) << result.error();
+    EXPECT_NO_THROW((void)nlohmann::json(result.value()).dump());
+    EXPECT_NE(result.value().find(u8"成本 24"), std::string::npos);
+#ifdef _WIN32
+    if (GetACP() == 936) {
+        EXPECT_NE(result.value().find(u8"人力 25"), std::string::npos);
+    }
+#endif
+}
 
 TEST(BashToolTest, ExecutesCommandsAndReportsFailures) {
     agent::ProcessRunner runner;

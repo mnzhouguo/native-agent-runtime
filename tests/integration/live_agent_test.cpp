@@ -1,39 +1,15 @@
 #include "agent/agent.h"
-#include "agent/curl_http_transport.h"
-#include "agent/openai_client.h"
+#include "agent/model_service.h"
+
+#include "support/live_test_support.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
-#include <string>
-
-namespace {
-
-std::string require_env(const char* name) {
-    const char* value = std::getenv(name);
-    EXPECT_TRUE(value != nullptr && value[0] != '\0') << name << " is required";
-    return value == nullptr ? std::string{} : value;
-}
-
-std::string env_or(const char* name, const char* fallback) {
-    const char* value = std::getenv(name);
-    return (value == nullptr || value[0] == '\0') ? fallback : value;
-}
-
-}  // namespace
-
 TEST(LiveAgentTest, RealModelCanCallCppToolsAndFinish) {
-    const std::string api_key = require_env("NAR_API_KEY");
-    if (api_key.empty()) {
-        return;
+    if (nar_test::require_api_key().empty()) {
+        GTEST_SKIP() << "NAR_API_KEY is required";
     }
-
-    agent::CurlHttpTransport transport;
-    agent::OpenAiClient model(
-        transport,
-        env_or("NAR_BASE_URL", "https://llm.talkweb.com.cn/v1"),
-        api_key,
-        env_or("NAR_MODEL", "glm-5.3-flash"));
+    auto& llm = agent::ModelService::instance();
 
     agent::ToolRegistry registry;
     ASSERT_TRUE(registry
@@ -64,12 +40,12 @@ TEST(LiveAgentTest, RealModelCanCallCppToolsAndFinish) {
                     .is_ok());
 
     agent::Agent agent(
-        model,
+        llm.client(),
         registry,
         agent::AgentConfig{
             "You are a concise device assistant. Use tools when needed, then answer in Chinese.",
             6,
-            env_or("NAR_MODEL", "glm-5.3-flash"),
+            llm.model(),
         });
 
     const auto result =

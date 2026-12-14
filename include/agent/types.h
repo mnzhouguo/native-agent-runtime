@@ -25,12 +25,21 @@ struct ToolResult {
     bool is_error = false;
 };
 
+// Chat Completions 多模态 content part（text / image_url）。
+struct ContentPart {
+    std::string type;
+    std::string text;
+    std::string image_url;
+};
+
 struct Message {
     MessageRole role = MessageRole::User;
     std::string content;
+    std::vector<ContentPart> parts;
     std::vector<ToolCall> tool_calls;
     std::string tool_call_id;
     std::string name;
+    bool is_error = false;
 };
 
 struct ToolSpec {

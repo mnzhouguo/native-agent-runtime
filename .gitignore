@@ -8,6 +8,10 @@
 /.vscode/
 /CMakeUserPresets.json
 
+# Session event logs
+/会话/
+会话/
+
 # Secrets
 .env
 .env.*

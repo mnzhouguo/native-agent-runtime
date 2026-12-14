@@ -1,9 +1,15 @@
 #include "agent/agent.h"
 #include "agent/model_client.h"
+#include "agent/system_prompt.h"
 
 #include <gtest/gtest.h>
 
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -30,6 +36,13 @@ private:
     std::deque<agent::ModelResponse> responses_;
     std::vector<agent::ModelRequest> requests_;
 };
+
+fs::path make_temp_session_dir(const std::string& name) {
+    const fs::path dir = fs::temp_directory_path() / "nar_transcript_test" / name;
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    return dir;
+}
 
 }  // namespace
 
@@ -63,7 +76,7 @@ TEST(AgentLoopTest, RunsMultiToolRoundTripUntilFinalResponse) {
                     })
                     .is_ok());
 
-    agent::Agent agent(model, registry, agent::AgentConfig{"You are a device assistant.", 4, "mock"});
+    agent::Agent agent(model, registry, agent::AgentConfig{"You are a device assistant.", 4, "mock", ""});
     const auto result =
         agent.run("帮我查询当前设备的信息，并告诉我设备的内存使用情况。");
 
@@ -87,4 +100,60 @@ TEST(AgentLoopTest, RunsMultiToolRoundTripUntilFinalResponse) {
     }
     EXPECT_TRUE(saw_tool_result_1);
     EXPECT_TRUE(saw_tool_result_2);
+}
+
+// 业务：空 system_prompt + 有 session_dir → 注入替换后的默认提示，并把可编辑上下文落到 transcript.json；
+// 磁盘编辑后下一 Turn 的模型输入采用编辑后的上下文。
+TEST(AgentLoopTest, WritesEditableTranscriptAndReloadsEditsOnNextTurn) {
+    const fs::path session_dir = make_temp_session_dir("reload");
+    ScriptedModelClient model({
+        agent::ModelResponse{"first-done", {}},
+        agent::ModelResponse{"second-done", {}},
+    });
+    agent::ToolRegistry registry;
+    agent::Agent agent(model,
+                       registry,
+                       agent::AgentConfig{"", 2, "mock", session_dir.u8string()});
+
+    ASSERT_FALSE(agent.transcript_path().empty());
+    const fs::path transcript = fs::u8path(agent.transcript_path());
+
+    const auto turn1 = agent.run("turn-one");
+    ASSERT_TRUE(turn1.is_ok()) << turn1.error();
+    ASSERT_EQ(model.requests().size(), 1u);
+    ASSERT_FALSE(model.requests()[0].messages.empty());
+    const auto& system = model.requests()[0].messages.front();
+    EXPECT_EQ(system.role, agent::MessageRole::System);
+    EXPECT_EQ(system.content.find("{transcript_path}"), std::string::npos) << system.content;
+    EXPECT_EQ(system.content.find("{image_part}"), std::string::npos) << system.content;
+    EXPECT_NE(system.content.find(agent.transcript_path()), std::string::npos) << system.content;
+    ASSERT_TRUE(fs::exists(transcript)) << agent.transcript_path();
+
+    {
+        std::ofstream out(transcript, std::ios::binary | std::ios::trunc);
+        out << R"({"messages":[{"role":"user","content":"FROM_DISK"}]})";
+        ASSERT_TRUE(out.good());
+    }
+
+    const auto turn2 = agent.run("turn-two");
+    ASSERT_TRUE(turn2.is_ok()) << turn2.error();
+    ASSERT_EQ(model.requests().size(), 2u);
+
+    bool saw_from_disk = false;
+    bool saw_turn_one = false;
+    bool saw_turn_two = false;
+    for (const auto& message : model.requests()[1].messages) {
+        if (message.content.find("FROM_DISK") != std::string::npos) {
+            saw_from_disk = true;
+        }
+        if (message.content.find("turn-one") != std::string::npos) {
+            saw_turn_one = true;
+        }
+        if (message.content.find("turn-two") != std::string::npos) {
+            saw_turn_two = true;
+        }
+    }
+    EXPECT_TRUE(saw_from_disk);
+    EXPECT_FALSE(saw_turn_one);
+    EXPECT_TRUE(saw_turn_two);
 }

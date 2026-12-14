@@ -1,56 +1,62 @@
 #include "agent/output_handler.h"
 
 #include <string>
+#include <string_view>
+#include <stdexcept>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <climits>
+#else
+#include <nlohmann/json.hpp>
+#endif
 
 namespace agent {
 namespace {
 
+#ifdef _WIN32
+void append_line(std::string& out, std::string_view line) {
+    if (line.empty()) return;
+    if (line.size() > INT_MAX) throw std::length_error("tool output line too long");
+    const int size = static_cast<int>(line.size());
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line.data(), size, nullptr, 0)) {
+        out.append(line);
+        return;
+    }
+    // Native Windows programs may use the ANSI code page when stdout is a pipe.
+    UINT page = GetACP();
+    DWORD flags = MB_ERR_INVALID_CHARS;
+    int count = MultiByteToWideChar(page, flags, line.data(), size, nullptr, 0);
+    if (!count) {
+        page = CP_UTF8;
+        flags = 0;  // Replace undecodable bytes with U+FFFD.
+        count = MultiByteToWideChar(page, flags, line.data(), size, nullptr, 0);
+    }
+    std::wstring wide(count, L'\0');
+    MultiByteToWideChar(page, flags, line.data(), size, wide.data(), count);
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), count, nullptr, 0, nullptr, nullptr);
+    const auto offset = out.size();
+    out.resize(offset + bytes);
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), count, out.data() + offset, bytes, nullptr, nullptr);
+}
+#endif
+
 std::string sanitize_utf8(const std::string& input) {
+#ifdef _WIN32
     std::string out;
     out.reserve(input.size());
-    for (std::size_t i = 0; i < input.size();) {
-        const unsigned char c = static_cast<unsigned char>(input[i]);
-        if (c <= 0x7F) {
-            out.push_back(static_cast<char>(c));
-            ++i;
-            continue;
-        }
-
-        int need = 0;
-        if ((c & 0xE0) == 0xC0) {
-            need = 1;
-        } else if ((c & 0xF0) == 0xE0) {
-            need = 2;
-        } else if ((c & 0xF8) == 0xF0) {
-            need = 3;
-        } else {
-            out += '?';
-            ++i;
-            continue;
-        }
-
-        if (i + static_cast<std::size_t>(need) >= input.size()) {
-            out += '?';
-            break;
-        }
-
-        bool ok = true;
-        for (int j = 1; j <= need; ++j) {
-            const unsigned char cont = static_cast<unsigned char>(input[i + static_cast<std::size_t>(j)]);
-            if ((cont & 0xC0) != 0x80) {
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) {
-            out += '?';
-            ++i;
-            continue;
-        }
-        out.append(input, i, static_cast<std::size_t>(need) + 1);
-        i += static_cast<std::size_t>(need) + 1;
+    std::string_view remaining(input);
+    while (!remaining.empty()) {
+        const auto newline = remaining.find('\n');
+        const auto length = newline == remaining.npos ? remaining.size() : newline + 1;
+        append_line(out, remaining.substr(0, length));
+        remaining.remove_prefix(length);
     }
     return out;
+#else
+    using json = nlohmann::json;
+    return json::parse(json(input).dump(-1, ' ', false, json::error_handler_t::replace)).get<std::string>();
+#endif
 }
 
 }  // namespace

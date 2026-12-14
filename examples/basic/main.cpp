@@ -1,32 +1,17 @@
 #include "agent/agent.h"
 #include "agent/config.h"
-#include "agent/curl_http_transport.h"
-#include "agent/openai_client.h"
+#include "agent/model_service.h"
 
-#include <cstdlib>
 #include <iostream>
 #include <string>
 
-namespace {
-
-std::string env_or(const char* name, const char* fallback) {
-    const char* value = std::getenv(name);
-    return (value == nullptr || value[0] == '\0') ? fallback : value;
-}
-
-}  // namespace
-
 int main() {
-    const std::string api_key = env_or("NAR_API_KEY", "");
-    if (api_key.empty()) {
+    auto& llm = agent::ModelService::instance();
+    llm.configure_from_env();
+    if (!llm.has_api_key()) {
         std::cerr << "NAR_API_KEY is required\n";
         return 1;
     }
-
-    const std::string model = env_or("NAR_MODEL", "glm-5.3-flash");
-    agent::CurlHttpTransport transport;
-    agent::OpenAiClient client(
-        transport, env_or("NAR_BASE_URL", "https://llm.talkweb.com.cn/v1"), api_key, model);
 
     agent::ToolRegistry registry;
     const auto device_ok = registry.register_tool(agent::Tool{
@@ -60,15 +45,15 @@ int main() {
         "Help me query the current device information and tell me the memory usage.";
 
     agent::Agent runtime(
-        client,
+        llm.client(),
         registry,
         agent::AgentConfig{
             "You are a concise device assistant. Use tools when needed, then answer briefly.",
             6,
-            model,
+            llm.model(),
         });
 
-    std::cout << "native-agent-runtime " << agent::kVersion << " model=" << model << '\n';
+    std::cout << "native-agent-runtime " << agent::kVersion << " model=" << llm.model() << '\n';
     std::cout << "Ask> " << prompt << '\n';
 
     const auto result = runtime.run(prompt);
